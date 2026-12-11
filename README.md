@@ -200,7 +200,8 @@ I couldn't run `terraform plan` against AWS or GCP (no deployment required), so 
 4. **GCP App Engine is one-per-project and can't be deleted:** `terraform destroy` won't fully remove it, so dev and prod need separate projects. The `project_id` values in the tfvars are placeholders.
 5. **GCP traffic split:** `google_app_engine_service_split_traffic` may conflict with the version's own traffic migration on the very first deploy. If so, removing that resource should still work, because the first version gets 100% of traffic by default.
 6. **Azure for Students region policy:** `centralus` in the tfvars is a placeholder. A region outside your allowed list fails with `RequestDisallowedByAzure`.
-7. **F1 cold starts:** the free Azure tier sleeps when idle, so the first request after a while can take 30+ seconds. This is expected.
+7. **Azure for Students can't register resource providers (hit this one, and fixed it):** the first `terraform plan` failed with `403 AuthorizationFailed ... Microsoft.HDInsight/register/action` (and ~40 more). The azurerm provider tries to register every Azure service it supports, and the student subscription isn't allowed to. Fix: `resource_provider_registrations = "none"` in `providers.tf`. If a resource's own provider (e.g. `Microsoft.Web`) were unregistered, the fix would be `az provider register --namespace Microsoft.Web`.
+8. **F1 cold starts:** the free Azure tier sleeps when idle, so the first request after a while can take 30+ seconds. This is expected.
 
 ---
 

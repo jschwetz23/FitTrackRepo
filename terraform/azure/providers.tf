@@ -31,4 +31,12 @@ provider "azurerm" {
   #   PowerShell: $env:ARM_SUBSCRIPTION_ID = (az account show --query id -o tsv)
   #   bash/zsh:   export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
   features {}
+
+  # Azure for Students fix: by default the provider tries to register ~40
+  # Azure resource providers (HDInsight, Databricks, etc.) before doing
+  # anything. Student subscriptions aren't allowed to do that, so `plan`
+  # failed with "403 AuthorizationFailed ... register/action". FitTrack only
+  # uses Microsoft.Web, Microsoft.Insights, Microsoft.OperationalInsights and
+  # Microsoft.Storage, which are already registered, so registration is skipped.
+  resource_provider_registrations = "none"
 }
