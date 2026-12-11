@@ -227,4 +227,3 @@ I built this project with Claude (Anthropic) as a coding assistant. My process:
 - Food search with nutrition data from an API
 - CI/CD with GitHub Actions: run `npm test` + `terraform plan` on every pull request
 - Remote Terraform state (Azure Storage backend) so a team can share state
-# FitTrackRepo

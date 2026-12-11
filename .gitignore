@@ -1,0 +1,27 @@
+# Terraform: never commit state, plans, or provider downloads
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfstate.d/
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+# zips built by the archive provider (AWS/GCP)
+terraform/*/build/
+
+# DO commit .terraform.lock.hcl (pins exact provider versions)
+
+# App deploy artifact
+app.zip
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db

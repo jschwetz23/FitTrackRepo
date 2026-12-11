@@ -1,0 +1,14 @@
+{
+  "name": "fittrack",
+  "version": "1.0.0",
+  "description": "FitTrack - calorie goal calculator and exercise plan generator (cut / maintain / bulk)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT"
+}
