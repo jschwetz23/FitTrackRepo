@@ -162,7 +162,7 @@ terraform workspace select dev;  terraform destroy -var-file="environments/dev.t
 
 ### Deployment status
 
-**Result: partially deployed.** On 12/11/2026 I ran the Azure Terraform from VS Code on my Mac against my Azure for Students subscription. Terraform successfully created these resources in **Canada Central**:
+**Result: partially deployed.** I ran the Azure Terraform from VS Code on my Mac against my Azure for Students subscription. Terraform successfully created these resources in **Canada Central**:
 
 - ✅ Resource group `rg-fittrack-dev`
 - ✅ Log Analytics workspace `law-fittrack-dev`
