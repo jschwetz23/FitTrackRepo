@@ -9,12 +9,12 @@ FitTrack is a web app. You enter your height, weight, age, sex, activity level a
 - a **weekly workout plan** based on your goal, experience level, training days (3–5) and equipment (gym or home)
 - a **daily log** for weight, calories eaten and workouts, with a weight-trend chart and a comparison against your calorie target
 
-The app is deployed to **Microsoft Azure** with Terraform. There is also Terraform (written, not deployed) for **AWS** and **Google Cloud**.
+The Azure Terraform was run against my **Azure for Students** subscription and created part of the environment. The web app itself was blocked because the subscription has **0 App Service quota in every region**, and Azure rejected my quota request (details in [Deployment status](#deployment-status)). There is also Terraform (written, not deployed) for **AWS** and **Google Cloud**.
 
 | Deliverable | Location |
 |---|---|
 | App source code | [`app/`](app/) |
-| Terraform: Azure (deployed) | [`terraform/azure/`](terraform/azure/) |
+| Terraform: Azure (run; partially deployed, see below) | [`terraform/azure/`](terraform/azure/) |
 | Terraform: AWS (written only) | [`terraform/aws/`](terraform/aws/) |
 | Terraform: GCP (written only) | [`terraform/gcp/`](terraform/gcp/) |
 | Azure deploy scripts | [`scripts/`](scripts/) |
@@ -162,10 +162,45 @@ terraform workspace select dev;  terraform destroy -var-file="environments/dev.t
 
 ### Deployment status
 
-<!-- ✏️ JACK: update this after you deploy. Example:
-Deployed dev to https://app-fittrack-dev-xxxxx.azurewebsites.net on 12/11/2026 (region: eastus2).
-Or, if Azure for Students wouldn't cooperate, describe what happened and the exact error. -->
-_To be filled in after deployment._
+**Result: partially deployed.** On 12/11/2026 I ran the Azure Terraform from VS Code on my Mac against my Azure for Students subscription. Terraform successfully created these resources in **Canada Central**:
+
+- ✅ Resource group `rg-fittrack-dev`
+- ✅ Log Analytics workspace `law-fittrack-dev`
+- ✅ Storage account `stfittrackdev03o4f`
+- ❌ App Service plan `asp-fittrack-dev`: **blocked by quota**
+- ❌ Linux Web App: never created, because it depends on the plan
+
+Because the web app couldn't be created, the code was never uploaded to Azure. The app does run locally (`npm start`, all 8 tests pass), and the Terraform itself is valid: `init`, `validate` and `plan` all succeeded, and the plan showed the expected 7 resources.
+
+#### What happened, step by step
+
+Each problem below came up in order. Each fix got me one step further.
+
+| # | Problem | Cause | What I did |
+|---|---|---|---|
+| 1 | `az` and `terraform` were "command not found" in VS Code | The tools weren't installed, or VS Code was opened before they were | Installed them with Homebrew and restarted VS Code |
+| 2 | `az login` subscription picker said "Invalid selection" | The prompt only accepts the bare number from the list | Pressed Enter to skip it, then used `az account set --subscription ...` |
+| 3 | `terraform plan` failed: `403 AuthorizationFailed ... Microsoft.HDInsight/register/action` (and ~40 more) | azurerm tries to register every Azure resource provider, and my account wasn't allowed to | Added `resource_provider_registrations = "none"` to `providers.tf` |
+| 4 | `terraform apply` failed: `403 ... resourceGroups/read` | The CLI was using a **university IT subscription (UITS-VDI)**, not my Azure for Students one. My account can see it but has no rights there | Switched to Azure for Students and re-exported `ARM_SUBSCRIPTION_ID` |
+| 5 | `Saved plan is stale` | The failed apply changed the state after the plan was saved | Re-ran `terraform plan ... -out` and applied the new plan |
+| 6 | App Service plan failed: `401 ... Current Limit (F1 App Service instances): 0` in **North Central US** | No free-tier App Service quota in that region | Tried the paid **B1** tier with `-var="app_service_sku=B1"` |
+| 7 | Same error for **B1**: `Current Limit (B1 App Service instances): 0` | No Basic-tier quota either | Changed regions (the class guide suggests this for quota errors) |
+| 8 | My region policy allowed **no US regions**. Moved to **Canada Central** and still got `F1 ... Current Limit: 0`, plus two temporary `404` errors | Azure for Students decides which regions each subscription can use. The 404s came from Azure still recreating resources during the region move | Checked quotas directly in the portal |
+| 9 | Azure Portal → Quotas → App Service showed **F1 VMs: 0 of 0 in all 51 regions** | The subscription has no App Service quota anywhere | Submitted a quota request for 1 F1 instance in Canada Central. **Azure rejected it automatically** ("Unsuccessful: 1") and said to open a support ticket, which takes days |
+
+#### What I would do next
+
+- **Open a support ticket** for App Service quota. Once it's granted, `terraform plan` + `terraform apply` + `scripts/deploy-azure.sh` should finish the deployment with no code changes.
+- **Use a different Azure compute service with its own quota.** Azure Container Apps (consumption plan) or Azure Static Web Apps (free tier) are the most likely options. The app has no dependencies, so it would run on either with small Terraform changes.
+
+#### Cleanup
+
+The resources that were created cost little or nothing, but I'll remove them after grading:
+```
+cd terraform/azure
+terraform destroy -var-file="environments/dev.tfvars"
+# or: az group delete --name rg-fittrack-dev --yes
+```
 
 ---
 
@@ -173,7 +208,7 @@ _To be filled in after deployment._
 
 Both versions copy the Azure design (same app, same `ENVIRONMENT` setting, same dev/prod workspace + tfvars pattern, same workspace guard) and use each cloud's closest equivalent of App Service: a managed platform that runs a Node.js zip without containers.
 
-| Concept | Azure (deployed) | AWS | GCP |
+| Concept | Azure | AWS | GCP |
 |---|---|---|---|
 | Grouping | Resource group | Tags (`default_tags`) | Project (one per env) |
 | Compute service | App Service (Linux Web App) | Elastic Beanstalk | App Engine Standard |
@@ -199,26 +234,30 @@ I couldn't run `terraform plan` against AWS or GCP (no deployment required), so 
 3. **AWS service role:** brand-new accounts sometimes need the Beanstalk service-linked role created first. I made the service role in Terraform to avoid this.
 4. **GCP App Engine is one-per-project and can't be deleted:** `terraform destroy` won't fully remove it, so dev and prod need separate projects. The `project_id` values in the tfvars are placeholders.
 5. **GCP traffic split:** `google_app_engine_service_split_traffic` may conflict with the version's own traffic migration on the very first deploy. If so, removing that resource should still work, because the first version gets 100% of traffic by default.
-6. **Azure for Students region policy:** `centralus` in the tfvars is a placeholder. A region outside your allowed list fails with `RequestDisallowedByAzure`.
-7. **Azure for Students can't register resource providers (hit this one, and fixed it):** the first `terraform plan` failed with `403 AuthorizationFailed ... Microsoft.HDInsight/register/action` (and ~40 more). The azurerm provider tries to register every Azure service it supports, and the student subscription isn't allowed to. Fix: `resource_provider_registrations = "none"` in `providers.tf`. If a resource's own provider (e.g. `Microsoft.Web`) were unregistered, the fix would be `az provider register --namespace Microsoft.Web`.
-8. **F1 cold starts:** the free Azure tier sleeps when idle, so the first request after a while can take 30+ seconds. This is expected.
+6. **Azure for Students region policy:** each student subscription only allows certain regions, and mine allowed no US regions. Set `location` in `environments/dev.tfvars` to an allowed region (I used `canadacentral`). A region outside the list fails with `RequestDisallowedByAzure`.
+7. **Resource provider registration (hit and fixed):** see step 3 in [Deployment status](#deployment-status). Fixed with `resource_provider_registrations = "none"`. If a provider this app needs (e.g. `Microsoft.Web`) were unregistered, the fix would be `az provider register --namespace Microsoft.Web`.
+8. **App Service quota (hit, not fixed):** see steps 6–9 in [Deployment status](#deployment-status). This is a subscription limit, not a code problem.
+9. **F1 cold starts:** the free Azure tier sleeps when idle, so the first request after a while can take 30+ seconds. This is expected.
 
 ---
 
 ## Using AI on this project
 
-<!-- ✏️ JACK: rewrite this section in your own words. Your instructor said this part matters most. -->
+I built this whole project with Claude (Anthropic) as my AI assistant.
 
-I built this project with Claude (Anthropic) as a coding assistant. My process:
+**How I used it:**
+1. **Setting the rules.** I pasted in the assignment and gave it the three class guides (Terraform Azure web app guide, Azure for Students CLI deploy guide, GitHub push/PR guide). That way the code followed the course conventions: `<abbr>-<project>-<env>` naming, F1 for dev and B1 for prod, Terraform workspaces + `.tfvars`, and zipping the app with files at the top level.
+2. **Describing the app.** I told it what I wanted: a nutrition and exercise tracker where you enter your height and weight, choose cut, maintain or bulk, and get calorie goals and workout plans. It built the Node.js app, a frontend, unit tests, and Terraform for Azure, AWS and GCP. It tested the app before handing it over, by running the tests, calling the API, and taking screenshots of the pages.
+3. **GitHub.** I connected my GitHub account and it pushed the files to this repo with the right folder structure, including hidden files like `.gitignore` that I didn't know about at first.
+4. **Troubleshooting the deployment.** This took the most time. Every time a command failed, I pasted the error into the chat. It explained what the error meant and gave me the next command to try. It couldn't run Terraform itself, so I ran every Terraform and Azure CLI command on my own computer. Near the end, it looked at the Azure portal in a browser on my computer, checked my App Service quota in all 51 regions, and submitted the quota request (with my OK).
 
-1. I gave it the assignment prompt and the three class guides (Terraform Azure web app guide, Azure for Students CLI deploy guide, GitHub push/PR guide) so the code would follow the course's conventions: naming (`<abbr>-<project>-<env>`), F1/B1 tiers, workspaces + tfvars, and zip-at-top-level deploys.
-2. I described the app I wanted: a nutrition and exercise tracker that takes height, weight and a cut/maintain/bulk goal and returns calorie goals and exercise plans.
-3. The AI wrote the app, unit tests, and Terraform for all three clouds, and tested the app (unit tests, API calls, screenshots of the UI).
-
-**What I learned / observations:**
-- The AI added inputs I hadn't asked for (age, sex, activity) and explained why. That taught me how BMR formulas work.
-- It couldn't run Terraform in its own environment, so I ran `terraform validate`/`plan` myself. That's where real errors showed up. _(note any errors you hit and how you fixed them)_
-- Translating Azure to AWS and GCP showed me the clouds aren't 1:1. For example, GCP allows only one App Engine app per project, and AWS needs explicit IAM roles that Azure handles for you.
+**What I learned:**
+- **Errors tell you what's wrong if you read them.** Each one had a specific cause: a missing tool, the wrong subscription, a provider-registration permission, a stale plan, a region policy, a quota. Once I understood each one, the fix was usually one command. The table in [Deployment status](#deployment-status) is the full list.
+- **"It works in Terraform" isn't the same as "it deploys."** `terraform plan` succeeded, which proved the code was valid, but `apply` still failed on account limits (permissions and quota) that only the real cloud knows about.
+- **Subscriptions and permissions matter.** My school account could see a university IT subscription where I had no rights. Terraform used it by accident until I checked `az account show`.
+- **The AI added things I didn't ask for, and explained why.** It added age, sex and activity level because the standard calorie formulas (Mifflin-St Jeor) need them, and a minimum-calorie safety floor. That taught me how the BMR/TDEE math works.
+- **Clouds aren't 1:1.** Translating Azure to AWS and GCP showed me that GCP allows only one App Engine app per project, and that AWS needs IAM roles written out that Azure handles automatically.
+- **Where AI helped most, and where it didn't.** It was fastest at writing code and explaining errors. It couldn't fix account-level limits like quota. Some things still needed a person: signing in, choosing the right subscription, and running commands on my own machine.
 
 ---
 
